@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Vida: humanoides que aprenden</title>
+<meta name="claude:search" content="Simulación 3D de vida artificial donde humanoides con redes neuronales aprenden a sobrevivir en tres biomas. Se observa cuándo comen, mueren, aprenden y descubren cosas, y se puede tocar a cada uno para ver qué cree. Hecha con Three.js.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#141a20;color:#eee;font:13px system-ui,sans-serif}
+body{display:flex;flex-direction:column}
+#vista{flex:1;min-height:0;position:relative} canvas{display:block;touch-action:none}
+#arriba{position:absolute;left:8px;right:8px;top:8px;background:#000a;border-radius:10px;padding:6px 10px;pointer-events:none}
+#abajo{height:40%;display:flex;flex-direction:column;border-top:1px solid #333}
+nav{display:flex;gap:4px;padding:6px;flex-wrap:wrap}
+button{background:#2a343d;color:#eee;border:0;border-radius:8px;padding:7px 10px;font:inherit}
+button.on{background:#3d7fd6}
+#cont{flex:1;overflow:auto;padding:0 10px 10px}
+#cont div.e{padding:4px 0;border-bottom:1px solid #252d34}
+.descubre{color:#ffd54a;font-weight:bold}.muere{color:#ff8a80}.aprende{color:#8fd3ff}.nace{color:#a5e6a0}
+.barra{height:8px;background:#333;border-radius:4px;margin:2px 0 6px}.barra i{display:block;height:100%;border-radius:4px}
+</style>
+</head>
+<body>
+<div id="vista"><div id="arriba">Cargando…</div></div>
+<div id="abajo">
+<nav id="pest"><button data-p="diario" class="on">Diario</button><button data-p="ser">Humanoide</button><button data-p="desc">Descubrimientos</button><button data-p="evo">Evolución</button></nav>
+<nav id="vel"><button data-v="0">⏸</button><button data-v="1" class="on">×1</button><button data-v="5">×5</button><button data-v="25">×25</button><button id="seguir">Seguir</button><button id="borrar">Reiniciar mundo</button></nav>
+<nav id="filtros"><button data-f="" class="on">Todo</button><button data-f="come">Come</button><button data-f="muere">Muere</button><button data-f="aprende">Aprende</button><button data-f="descubre">Descubre</button><button data-f="hace">Hace</button><button data-f="nace">Nace</button></nav>
+<div id="cont"></div>
+</div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {Mundo,TIPOS,ACCIONES} from './sim.js';
+const $=i=>document.getElementById(i), CLAVE='vida-humanoides-v1';
+let guardado=null;try{guardado=JSON.parse(localStorage.getItem(CLAVE))}catch{}
+let mundo=new Mundo(guardado), vel=1, pest='diario', filtro='', elegido=null, seguir=false, borrando=false;
+const salvar=()=>{if(borrando)return;try{localStorage.setItem(CLAVE,JSON.stringify(mundo.guardar()))}catch{}};
+setInterval(salvar,10000);addEventListener('pagehide',salvar);
+
+const vista=$('vista');
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));vista.appendChild(renderer.domElement);
+const scene=new THREE.Scene(), cielo=new THREE.Color();scene.background=cielo;
+const camera=new THREE.PerspectiveCamera(50,1,.5,500);camera.position.set(0,38,42);
+const controls=new OrbitControls(camera,renderer.domElement);controls.maxPolarAngle=1.45;controls.minDistance=6;controls.maxDistance=130;
+const sol=new THREE.DirectionalLight(0xffffff,2);sol.position.set(30,60,20);scene.add(sol);
+const amb=new THREE.HemisphereLight(0xdde8ff,0x445533,1);scene.add(amb);
+const mallas={};
+const M=(c,brillo=0)=>mallas[c+'_'+brillo]??=new THREE.MeshStandardMaterial({color:c,flatShading:true,emissive:c,emissiveIntensity:brillo});
+const geos={caja:new THREE.BoxGeometry(1,1,1),bola:new THREE.IcosahedronGeometry(.5,0),cono:new THREE.ConeGeometry(.5,1,7),cil:new THREE.CylinderGeometry(.5,.5,1,7)};
+function m(g,color,sx,sy,sz,x=0,y=0,z=0,brillo=0){const o=new THREE.Mesh(geos[g],M(color,brillo));o.scale.set(sx,sy,sz);o.position.set(x,y,z);return o}
+const grupo=(...h)=>{const g=new THREE.Group();g.add(...h);return g};
+
+// suelo por biomas + adornos
+[[0xdfe8ee,-30],[0x5f8f3a,0],[0x5a4a78,30]].forEach(([c,x])=>scene.add(m('caja',c,30,1,52,x,-.5,0)));
+for(let i=0;i<90;i++){
+  const b=i%3,x=(b-1)*30+Math.random()*28-14,z=(Math.random()<.5?-1:1)*(27+Math.random()*9);
+  const d=b===0?grupo(m('cono',0x2f5a4a,3,5,3,0,2.5),m('cono',0xffffff,1.6,2,1.6,0,4.4)):b===1?grupo(m('cil',0x6b4a2f,.6,2,.6,0,1),m('bola',0x4c7d2a,3.5,3.5,3.5,0,3)):grupo(m('cono',0xb38cff,1.4,4+Math.random()*3,1.4,0,2,0,.4));
+  d.position.set(x,0,z);scene.add(d,m('caja',[0xdfe8ee,0x5f8f3a,0x5a4a78][b],4,1,11,x,-.6,z>0?31:-31));
+}
+function modelo(tipo){
+  const color=new THREE.Color(...TIPOS[tipo].color).getHex();
+  if(tipo.includes('+')){const [a,b]=tipo.split('+');const g=grupo(modelo(a),modelo(b));g.children[1].position.y=.35;return g}
+  switch(tipo){
+    case 'arbusto':return grupo(m('cil',0x6b4a2f,.4,1.4,.4,0,.7),m('bola',0x2f6b35,2.2,2.2,2.2,0,2));
+    case 'conejo':return grupo(m('bola',color,.7,.6,.9,0,.35),m('bola',color,.4,.4,.4,0,.65,.4),m('caja',color,.08,.45,.08,-.1,1,.4),m('caja',color,.08,.45,.08,.1,1,.4));
+    case 'lobo':return grupo(m('caja',color,.6,.6,1.4,0,.75),m('caja',color,.45,.45,.55,0,1.15,.85),m('cono',color,.15,.3,.15,-.14,1.5,.8),m('cono',color,.15,.3,.15,.14,1.5,.8),m('caja',0x222228,.4,.5,1,0,.25));
+    case 'fuego':return grupo(m('cono',0xff6a00,1,1.4,1,0,.7,0,1),m('cono',0xffd000,.6,1,.6,0,.55,.1,1),m('cil',0x553311,1.3,.2,1.3,0,.1));
+    case 'piedra':return m('bola',color,.9,.6,.9,0,.25);
+    case 'lasca':return m('cono',color,.25,.8,.5,0,.4);
+    case 'rama':return m('caja',color,.15,.15,1.2,0,.12);
+    case 'liana':return m('cil',color,.8,.12,.8,0,.1);
+    case 'hongo':return grupo(m('cil',0xdddddd,.15,.5,.15,0,.25),m('cono',color,.7,.4,.7,0,.65,0,.8));
+    case 'cristal':return m('cono',color,.45,1.1,.45,0,.55,0,.6);
+    case 'carne':case 'asada':return m('caja',color,.6,.35,.45,0,.2);
+    default:return m('bola',color,.45,.45,.45,0,.3);
+  }
+}
+// ---------- humanoide ----------
+function humanoide(s){
+  const piel=new THREE.Color().setHSL((s.gen*.13)%1,.6,.55).getHex();
+  const miembro=(x,y,largo,color,g)=>{const p=new THREE.Group();p.position.set(x,y,0);p.add(m('caja',color,g,largo,g,0,-largo/2));return p};
+  const pi=miembro(-.18,.8,.8,0x3b3b4a,.22),pd=miembro(.18,.8,.8,0x3b3b4a,.22),bi=miembro(-.43,1.5,.7,0xc68e65,.17),bd=miembro(.43,1.5,.7,0xc68e65,.17);
+  const mano=new THREE.Group();mano.position.y=-.75;bd.add(mano);
+  const marca=m('cono',0xffe14a,.4,.5,.4,0,2.8,0,1);marca.rotation.x=Math.PI;
+  const g=grupo(m('caja',piel,.65,.75,.38,0,1.18),m('bola',0xd9a077,.55,.55,.55,0,1.85),m('caja',0x222222,.07,.07,.05,-.1,1.9,.24),m('caja',0x222222,.07,.07,.05,.1,1.9,.24),pi,pd,bi,bd,marca);
+  g.traverse(o=>o.userData.ser=s.id);
+  g.userData={ser:s.id,pi,pd,bi,bd,mano,marca,tiene:null,fase:0,ax:s.x,az:s.z};
+  return g;
+}
+const vivos=new Map(),objetos=new Map();
+function sincronizar(dt){
+  const ids=new Set();
+  for(const c of mundo.cosas){
+    ids.add(c.id);let o=objetos.get(c.id);
+    if(!o){o=modelo(c.tipo);const g=grupo(o);scene.add(g);objetos.set(c.id,g);o=g}
+    o.position.set(c.x,0,c.z);if(TIPOS[c.tipo].animal)o.rotation.y=c.dir;
+    if(c.tipo==='fuego')o.scale.setScalar(.9+Math.random()*.2);
+  }
+  for(const [id,o] of objetos)if(!ids.has(id)){scene.remove(o);objetos.delete(id)}
+  const hay=new Set();
+  for(const s of mundo.seres){
+    hay.add(s.id);let g=vivos.get(s.id);
+    if(!g){g=humanoide(s);vivos.set(s.id,g);scene.add(g)}
+    const u=g.userData,mov=Math.hypot(s.x-u.ax,s.z-u.az);u.ax=s.x;u.az=s.z;
+    if(mov>.001)u.fase+=dt*10;
+    const paso=mov>.001?Math.sin(u.fase)*.7:0;
+    u.pi.rotation.x=paso;u.pd.rotation.x=-paso;u.bi.rotation.x=-paso;
+    u.bd.rotation.x=mov<=.001&&s.plan&&s.plan.listo?-1.3+Math.sin(performance.now()/90)*.5:paso;
+    g.position.set(s.x,0,s.z);g.rotation.y=s.dir;g.scale.setScalar(s.edad<30?.7:1);
+    u.marca.visible=s.id===elegido;
+    if(u.tiene!==s.mano){u.mano.clear();if(s.mano)u.mano.add(modelo(s.mano));u.tiene=s.mano}
+  }
+  for(const [id,g] of vivos)if(!hay.has(id)){scene.remove(g);vivos.delete(id)}
+}
+// ---------- paneles ----------
+const hora=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
+const barra=(n,v,c)=>`${n} ${Math.round(v*100)}%<div class="barra"><i style="width:${v*100}%;background:${c}"></i></div>`;
+function panel(){
+  const prom=a=>a.length?Math.round(a.reduce((x,y)=>x+y,0)/a.length):0;
+  $('arriba').innerHTML=`Tiempo ${hora(mundo.t)} ${(mundo.t%120)>80?'🌙':'☀️'} · Vivos ${mundo.seres.length} · Muertes ${mundo.muertes} · Generación ${mundo.genMax} · Descubrimientos ${Object.keys(mundo.descubiertos).length}<br>Izq: nieve · Centro: pradera · Der: cristales. Toca un humanoide.`;
+  $('filtros').style.display=pest==='diario'?'flex':'none';
+  let h='';
+  if(pest==='diario'){
+    h=mundo.eventos.filter(e=>!filtro||e.tipo===filtro).slice(-60).reverse().map(e=>`<div class="e ${e.tipo}" data-id="${e.id??''}">${hora(e.t)} · ${e.texto}</div>`).join('')||'Todavía nada.';
+  }else if(pest==='ser'){
+    const s=mundo.seres.find(x=>x.id===elegido);
+    if(!s)h=elegido?'Este humanoide murió. Toca otro.':'Toca un humanoide en el mundo.';
+    else{
+      h=`<p><b>${s.nombre}</b> · generación ${s.gen} · ${Math.round(s.edad)} s · hijos ${s.hijos}<br>Ahora: ${s.haciendo}<br>En la mano: ${s.mano?TIPOS[s.mano].nombre:'nada'}</p>`
+       +barra('Hambre',s.hambre,'#f0a030')+barra('Frío',s.frio,'#4aa8ff')+barra('Salud',s.salud,'#4caf50')
+       +'<p><b>Lo que su red cree ahora sobre comer:</b></p>';
+      const conocidos=Object.keys(TIPOS).filter(k=>!['fuego','arbusto','conejo','lobo','nada'].includes(k)&&!k.includes('+'));
+      h+=conocidos.map(k=>{const x=mundo.entrada(s,{tipo:k,x:s.x,z:s.z});return [k,creencia(s.red,x)]}).sort((a,b)=>b[1]-a[1])
+        .map(([k,v])=>`<div class="e">${TIPOS[k].nombre}: ${v.toFixed(2)} ${s.opinion[k]===1?'· ya la probó: alimenta':s.opinion[k]===-1?'· ya la probó: daña':'· (suposición)'}</div>`).join('');
+    }
+  }else if(pest==='desc'){
+    h=Object.values(mundo.descubiertos).map(d=>`<div class="e descubre">${d.por} (gen ${d.gen}) ${d.texto}</div>`).join('')||'Aún no descubren nada.';
+  }else{
+    const v=mundo.vidas,g=[];for(let i=0;i+10<=v.length;i+=10)g.push(prom(v.slice(i,i+10)));
+    const max=Math.max(1,...g);
+    h=`<p>Vida media de los últimos 30 muertos: <b>${prom(v.slice(-30))} s</b>. Cada barra = 10 muertes. Si suben, están sobreviviendo más.</p><div style="display:flex;align-items:flex-end;gap:2px;height:90px">${g.map(x=>`<i style="flex:1;background:#3d7fd6;height:${x/max*100}%"></i>`).join('')}</div>`;
+  }
+  $('cont').innerHTML=h;
+}
+import {pensar} from './sim.js';
+const creencia=(red,x)=>pensar(red,x).q[ACCIONES.indexOf('comer')];
+function marcar(barraId,b){for(const x of $(barraId).querySelectorAll('button[data-'+barraId[0]+']'))x.classList.toggle('on',x===b)}
+$('pest').onclick=e=>{const b=e.target.closest('button');if(!b)return;pest=b.dataset.p;marcar('pest',b);$('cont').scrollTop=0;panel()};
+$('filtros').onclick=e=>{const b=e.target.closest('button');if(!b)return;filtro=b.dataset.f;marcar('filtros',b);panel()};
+$('vel').onclick=e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.id==='seguir'){seguir=!seguir;b.classList.toggle('on',seguir);return}
+  if(b.id==='borrar'){if(b.dataset.ok){borrando=true;try{localStorage.removeItem(CLAVE)}catch{}location.reload()}else{b.dataset.ok=1;b.textContent='¿Seguro? toca otra vez';setTimeout(()=>{delete b.dataset.ok;b.textContent='Reiniciar mundo'},3000)}return}
+  vel=+b.dataset.v;marcar('vel',b)};
+const elegir=id=>{elegido=id;pest='ser';marcar('pest',document.querySelector('[data-p=ser]'));panel()};
+$('cont').onclick=e=>{const id=+e.target.dataset.id;if(id&&mundo.seres.some(s=>s.id===id))elegir(id)};
+let abajo;renderer.domElement.addEventListener('pointerdown',e=>abajo=[e.clientX,e.clientY]);
+renderer.domElement.addEventListener('pointerup',e=>{
+  if(!abajo||Math.hypot(e.clientX-abajo[0],e.clientY-abajo[1])>8)return;
+  const r=renderer.domElement.getBoundingClientRect();let mejor=null,d=45;
+  for(const [id,g] of vivos){const v=g.position.clone().setY(1.2).project(camera);const dd=Math.hypot((v.x+1)/2*r.width+r.left-e.clientX,(1-v.y)/2*r.height+r.top-e.clientY);if(dd<d){d=dd;mejor=id}}
+  if(mejor)elegir(mejor);
+});
+new ResizeObserver(()=>{const w=vista.clientWidth,h=vista.clientHeight;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix()}).observe(vista);
+const reloj=new THREE.Clock();let resto=0,ui=0;
+renderer.setAnimationLoop(()=>{
+  const dt=Math.min(reloj.getDelta(),.05);
+  resto+=dt*vel;const limite=performance.now()+30;
+  while(resto>0){const d=Math.min(resto,.1);mundo.paso(d);resto-=d;if(performance.now()>limite){resto=0}}
+  sincronizar(dt*Math.min(vel,3));
+  const dia=(mundo.t%120)>80?0:1;sol.intensity+=((dia?2:.4)-sol.intensity)*.05;amb.intensity+=((dia?1:.5)-amb.intensity)*.05;
+  cielo.set(0x0b1026).lerp(new THREE.Color(0x9cc4e8),(sol.intensity-.4)/1.6);
+  const s=seguir&&mundo.seres.find(x=>x.id===elegido);
+  if(s){const d=new THREE.Vector3(s.x,1,s.z).sub(controls.target).multiplyScalar(.1);controls.target.add(d);camera.position.add(d)}
+  controls.update();renderer.render(scene,camera);
+  if((ui+=dt)>.7&&$('cont').scrollTop<10){ui=0;panel()}
+});
+panel();
+</script>
+</body>
+</html>

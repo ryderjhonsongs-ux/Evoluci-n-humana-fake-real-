@@ -1,0 +1,6 @@
+{
+  "name": "Vida Artificial · Humanoides que aprenden",
+  "description": "Sandbox 3D low-poly de vida artificial dura con redes neuronales (MLP + Q-learning), evolución genética y cultural, lenguaje mínimo, refugios, agricultura, herramientas compuestas, sociedad y Templo del Conocimiento.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
